@@ -10,8 +10,8 @@
 const bool USE_WIFI = true;
 const bool USE_LORA = true;
 
-const char* WIFI_SSID = "INFINITUM4DA7";
-const char* WIFI_PASSWORD = "ePrRukdZyK";
+const char* WIFI_SSID = "InternetMio";
+const char* WIFI_PASSWORD = "damian123";
 
 const char* SIM_APN = "TU_APN";
 const char* SIM_USER = "";
@@ -21,14 +21,14 @@ const char* MQTT_SERVER = "test.mosquitto.org";
 const int MQTT_PORT = 1883;
 const char* MQTT_CLIENT_ID = "gateway-carrito";
 const char* MQTT_SUBSCRIBE_TOPIC = "carrito/datos";
-const char* MQTT_AVAILABILITY_TOPIC = "carrito/gateway/estado";
+const char* MQTT_AVAILABILITY_TOPIC = "carrito/estado";
 
 constexpr int SIM_RX_PIN = 16;
 constexpr int SIM_TX_PIN = 17;
 constexpr int LORA_CS_PIN = 5;
-constexpr int LORA_RESET_PIN = -1;
+constexpr int LORA_RESET_PIN = 27;
 constexpr int LORA_IRQ_PIN = 26;
-constexpr long LORA_FREQUENCY = 433E6;
+constexpr long LORA_FREQUENCY = 434.5E6;
 constexpr int STATUS_LED_PIN = 2;
 constexpr unsigned long STATUS_LED_DURATION_MS = 150;
 
