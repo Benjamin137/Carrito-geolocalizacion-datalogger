@@ -35,9 +35,6 @@ public:
     Wire.begin(_sda, _scl);
     Wire.setClock(100000);
 
-    Serial.printf("AHT20 0x%02X: %s, BMP280 0x%02X: %s\n",
-                  _ahtAddress, _ahtOk ? "OK" : "NO ENCONTRADO",
-                  _bmpAddress, _bmpOk ? "OK" : "NO ENCONTRADO");
     return _ahtOk || _bmpOk;
   }
 

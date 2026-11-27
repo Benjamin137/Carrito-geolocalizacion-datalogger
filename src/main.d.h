@@ -181,9 +181,6 @@ void loop()
 
     if (instruction.length() > 0)
     {
-        Serial.print("Instruccion recibida: ");
-        Serial.println(instruction);
-
         if (instruction == "W")
         {
             if (!obstacleDetected)
@@ -197,7 +194,6 @@ void loop()
                 carrito.detener();
                 avanceManualActivo = false;
                 carritoEnMovimiento = false;
-                Serial.println("Movimiento W ignorado: obstaculo detectado");
             }
         }
         else if (instruction == "A")
@@ -360,9 +356,6 @@ bool evitarObstaculo()
     if (newObstacleDetected != obstacleDetected)
     {
         obstacleDetected = newObstacleDetected;
-        Serial.println(obstacleDetected
-                           ? "HC-SR04: obstaculo detectado"
-                           : "HC-SR04: camino libre");
     }
 
     if (obstacleDetected && modoActual == MODO_AUTOMATICO)
@@ -401,7 +394,6 @@ String getInstruction()
                     command == "D" || command == "stop")
                     return command;
 
-                Serial.printf("Instruccion no valida: %s\n", command.c_str());
                 return "";
             }
 
@@ -422,7 +414,6 @@ String getInstruction()
 
     if (length < 0)
     {
-        Serial.printf("SX1278: error al recibir paquete (%d)\n", length);
         return "";
     }
 
@@ -431,14 +422,12 @@ String getInstruction()
     DeserializationError error = deserializeJson(document, payload, length);
     if (error)
     {
-        Serial.printf("SX1278: JSON invalido: %s\n", error.c_str());
         return "";
     }
 
     JsonVariant instruction = document["goto"];
     if (instruction.isNull())
     {
-        Serial.println("SX1278: el JSON no contiene la propiedad goto");
         return "";
     }
 
@@ -446,7 +435,6 @@ String getInstruction()
     if (command != "W" && command != "A" && command != "S" &&
         command != "D" && command != "stop")
     {
-        Serial.printf("SX1278: movimiento no valido: %s\n", command.c_str());
         return "";
     }
 

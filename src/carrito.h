@@ -18,7 +18,6 @@ public:
     _inicializado = izquierdaOk && derechaOk;
     
     if (_inicializado) detener();
-    Serial.print("Carrito inicializado: ");
     return _inicializado;
   }
 

@@ -60,9 +60,6 @@ public:
 
         delay(100);
 
-        Serial.print("Conectando a red 2.4 GHz: ");
-        Serial.println(ssid);
-
         WiFi.begin(
             ssid.c_str(),
             password.c_str()
@@ -77,29 +74,13 @@ public:
 
             delay(500);
 
-            Serial.print(".");
         }
-
-        Serial.println();
 
 
         if (WiFi.status() == WL_CONNECTED) {
 
-            Serial.println("¡WiFi conectado!");
-
-            Serial.print("IP asignada: ");
-
-            Serial.println(
-                WiFi.localIP()
-            );
-
             return true;
         }
-
-
-        Serial.print("Error de conexion: ");
-
-        Serial.println(statusText());
 
         return false;
     }
@@ -121,9 +102,6 @@ public:
         WiFi.disconnect();
 
         delay(100);
-
-        Serial.print("Conectando a red 2.4 GHz: ");
-        Serial.println(ssid);
 
         WiFi.begin(
             ssid.c_str(),
@@ -150,8 +128,6 @@ public:
         if (now - lastAttempt < retryInterval) return;
 
         lastAttempt = now;
-
-        Serial.println("WiFi caido. Reintentando...");
 
         WiFi.disconnect();
 

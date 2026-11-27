@@ -92,21 +92,7 @@ private:
             true
         );
 
-        if (!ok) {
-
-            if (debug) {
-
-                Serial.print("MQTT no conectado: ");
-                Serial.println(stateText());
-            }
-
-            return false;
-        }
-
-        if (debug) {
-
-            Serial.println("MQTT conectado como " + mqtt_clientId);
-        }
+        if (!ok) return false;
 
         if (will) {
 
@@ -311,29 +297,9 @@ public:
         bool retained = false
     ) {
 
-        if (!mqttClient.connected()) {
-
-            if (debug) {
-
-                Serial.println(
-                    "MQTT no conectado. No se puede publicar."
-                );
-            }
-
-            return false;
-        }
+        if (!mqttClient.connected()) return false;
 
         if (message.length() + topic.length() + 10 > mqttClient.getBufferSize()) {
-
-            if (debug) {
-
-                Serial.printf(
-                    "MQTT: mensaje demasiado grande (%u bytes, buffer de %u). Usa setBufferSize().\n",
-                    (unsigned)message.length(),
-                    (unsigned)mqttClient.getBufferSize()
-                );
-            }
-
             return false;
         }
 
@@ -342,26 +308,6 @@ public:
             message.c_str(),
             retained
         );
-
-        if (debug) {
-
-            if (result) {
-
-                Serial.println(
-                    "Mensaje MQTT publicado:"
-                );
-
-                Serial.println(
-                    message
-                );
-
-            } else {
-
-                Serial.println(
-                    "Error al publicar MQTT."
-                );
-            }
-        }
 
         return result;
     }

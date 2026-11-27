@@ -11,21 +11,25 @@
 
 const int SDA_PIN = 21;
 const int SCL_PIN = 22;
-const uint8_t TCRT5000_PIN = 34;
+const uint8_t SD_CS_PIN = 27;
+const int8_t SPI_SCK_PIN = 18;
+const int8_t SPI_MISO_PIN = 19;
+const int8_t SPI_MOSI_PIN = 23;
+const uint8_t TCRT5000_PIN = 35;
 const uint8_t TCRT5000_PINS[] = {TCRT5000_PIN};
-const uint8_t HCSR04_TRIGGER_PIN = 4;
-const uint8_t HCSR04_ECHO_PIN = 35;
+const uint8_t HCSR04_TRIGGER_PIN = 1;
+const uint8_t HCSR04_ECHO_PIN = 34;
 const float DISTANCIA_MINIMA_CM = 20.0f;
 const long SX1278_FREQUENCY = 433000000L;
-const uint8_t SX1278_CS_PIN = 17;
+const uint8_t SX1278_CS_PIN = 5;
 const int8_t SX1278_RESET_PIN = -1;
-const int8_t SX1278_DIO0_PIN = 2;
+const int8_t SX1278_DIO0_PIN = 14;
 
 OLEDI2C oled(0x3C, 128, 64, 2, SDA_PIN, SCL_PIN);
 RTCClock rtc(SDA_PIN, SCL_PIN, RTCClock::LANG_ES);
-SDModule sd;
-// AHTBMP280Sensor ahtbmp(0x38, 0x76, SDA_PIN, SCL_PIN);
-TCRT5000Sensor tcrt5000(TCRT5000_PINS, 1, true);
+SDModule sd(SD_CS_PIN, SPI_SCK_PIN, SPI_MISO_PIN, SPI_MOSI_PIN);
+AHTBMP280Sensor ahtbmp(0x38, 0x76, SDA_PIN, SCL_PIN);
+TCRT5000Sensor tcrt5000(TCRT5000_PINS, 1, false);
 HCSR04Sensor hcsr04(HCSR04_TRIGGER_PIN, HCSR04_ECHO_PIN);
 SX1278 sx1278;
 
@@ -36,10 +40,10 @@ SX1278 sx1278;
 // AOUT1: rojo; AOUT2: negro
 
 DRV8833 ladoIzquierdo(
-    32, // AIN1
-    33, // AIN2
-    25, // BIN1
-    26, // BIN2
+    4, // AIN1
+    2, // AIN2
+    15, // BIN1
+    32, // BIN2
     false, false, 20000, 8, 0);
 
 // Llanta trasera derecha
@@ -48,9 +52,9 @@ DRV8833 ladoIzquierdo(
 // Llanta delantera derecha
 // BOUT1: rojo; BOUT2: negro
 DRV8833 ladoDerecho(
-    14, // AIN1
-    27, // AIN2
-    15, // BIN1
+    25, // AIN1
+    33, // AIN2
+    26, // BIN1
     13, // BIN2
     false, false, 20000, 8, 4);
 
@@ -60,15 +64,17 @@ bool rtcAvailable = false;
 bool carritoAvailable = false;
 bool oledAvailable = false;
 bool sdAvailable = false;
-// bool ahtbmpAvailable = false;
+bool ahtbmpAvailable = false;
 bool tcrt5000Available = false;
 bool lastLineDetected = false;
 bool hcsr04Available = false;
 bool obstacleDetected = false;
 bool sx1278Available = false;
+bool sdWriteError = false;
 bool buscandoLineaDespuesDeObstaculo = false;
 bool avanceManualActivo = false;
 bool carritoEnMovimiento = false;
+const char *estadoMovimientoCarrito = "DETENIDO";
 // Activar para probar las instrucciones escribiendolas en el monitor serial.
 bool modoPruebaTerminal = false;
 
@@ -76,7 +82,7 @@ unsigned long lastDisplayUpdate = 0;
 unsigned long lastLogUpdate = 0;
 unsigned long lastDistanceRead = 0;
 
-const char *ACTION_LOG = "/acciones.log";
+const char *DATA_LOG = "/data";
 const char *LOCATION_LOG = "/ubicacion.log";
 const char *ENVIRONMENT_LOG = "/ambiente.log";
 
@@ -97,6 +103,7 @@ const int VELOCIDAD_PRUEBA = 200;
 void pruebaMotores();
 void ejecutarFasePrueba(const char *nombre, const char *evento, void (Carrito::*accion)(int));
 void updateDisplay();
+void delayWithDisplay(unsigned long durationMs);
 void logStatus();
 void logEvent(const char *path, const String &event);
 String timestamp();
@@ -108,131 +115,107 @@ void setup()
 {
     Serial.begin(115200);
 
-    String message;
+    oledAvailable = oled.begin();
+    if (oledAvailable)
+    {
+        oled.setTextScale(1);
+        oled.setAutoDisplay(false);
+        oled.printCentered(0, "INICIANDO...");
+        oled.refresh();
+    }
 
     carritoAvailable = carrito.begin();
     sdAvailable = sd.begin();
-    oledAvailable = oled.begin();
     delay(2000);
     rtcAvailable = rtc.begin();
-    // ahtbmpAvailable = ahtbmp.begin();
+    ahtbmpAvailable = ahtbmp.begin();
     tcrt5000Available = tcrt5000.begin();
     hcsr04.begin();
     hcsr04Available = true;
-    sx1278Available = sx1278.begin(
-        SX1278_FREQUENCY,
-        SX1278_CS_PIN,
-        SX1278_RESET_PIN,
-        SX1278_DIO0_PIN,
-        19,
-        18,
-        23);
-    Serial.printf("SX1278: inicializacion %s (CS=%u, RESET=%d, DIO0=%d, frecuencia=%ld Hz)\n",
-                  sx1278Available ? "correcta" : "fallida",
-                  SX1278_CS_PIN, SX1278_RESET_PIN, SX1278_DIO0_PIN,
-                  SX1278_FREQUENCY);
-    message = "";
 
-    if (!oledAvailable)
+    while (!sx1278Available)
     {
-        message += "Error: no se encontro la pantalla OLED\n";
-    }
+        sx1278Available = sx1278.begin(
+            SX1278_FREQUENCY,
+            SX1278_CS_PIN,
+            SX1278_RESET_PIN,
+            SX1278_DIO0_PIN,
+            SPI_SCK_PIN,
+            SPI_MISO_PIN,
+            SPI_MOSI_PIN);
 
-    if (!carritoAvailable)
-    {
-        message += "Error: no se inicializo el carrito\n";
-    }
-
-    if (!rtcAvailable)
-    {
-        message += "Error: no se encontro el RTC\n";
-    }
-
-    if (!tcrt5000Available)
-    {
-        message += "Error: no se inicializo el TCRT5000\n";
-    }
-
-    if (!hcsr04Available)
-    {
-        message += "Error: no se inicializo el HC-SR04\n";
-    }
-
-    if (!sx1278Available)
-    {
-        message += "Error: no se inicializo el SX1278\n";
-    }
-
-    // if (!ahtbmpAvailable) {
-    //     message += "Error: no se inicializo el sensor AHT/BMP280\n";
-    // }
-
-    // if (!sdAvailable) {
-    //     message += "Error: no se inicializo la tarjeta SD\n";
-    // }
-
-    if (message.length() > 0)
-    {
         if (oledAvailable)
-            oled.showDanger(1, message.c_str());
-        return;
+        {
+            lastDisplayUpdate = millis();
+            updateDisplay();
+        }
+
+        if (!sx1278Available)
+            delayWithDisplay(1000);
     }
+
+    if (oledAvailable)
+    {
+        lastDisplayUpdate = millis();
+        updateDisplay();
+    }
+
     pruebaMotores();
 }
 
 void loop()
 {
+
     String instruction;
     if (modoActual != MODO_AUTOMATICO || modoPruebaTerminal)
     {
         instruction = getInstruction();
     }
 
-    evitarObstaculo();
-
     if (instruction.length() > 0)
     {
-        Serial.print("Instruccion recibida: ");
-        Serial.println(instruction);
-
         if (instruction == "W")
         {
             if (!obstacleDetected)
             {
-                carrito.avanzar(180
-                );
+                carrito.avanzar(180);
+                estadoMovimientoCarrito = "AVANZA";
                 avanceManualActivo = true;
                 carritoEnMovimiento = true;
             }
             else
             {
                 carrito.detener();
+                estadoMovimientoCarrito = "BLOQUEADO";
                 avanceManualActivo = false;
                 carritoEnMovimiento = false;
-                Serial.println("Movimiento W ignorado: obstaculo detectado");
             }
         }
         else if (instruction == "A")
         {
             carrito.girarIzquierda(180);
+            estadoMovimientoCarrito = "GIRA IZQ";
             avanceManualActivo = false;
             carritoEnMovimiento = true;
         }
         else if (instruction == "S")
         {
             carrito.reversa(180);
+            estadoMovimientoCarrito = "REVERSA";
             avanceManualActivo = false;
             carritoEnMovimiento = true;
         }
         else if (instruction == "D")
         {
             carrito.girarDerecha(180);
+            estadoMovimientoCarrito = "GIRA DER";
             avanceManualActivo = false;
             carritoEnMovimiento = true;
         }
         else if (instruction == "stop")
         {
             carrito.detener();
+            estadoMovimientoCarrito = "DETENIDO";
             avanceManualActivo = false;
             carritoEnMovimiento = false;
         }
@@ -248,38 +231,39 @@ void loop()
             {
                 buscandoLineaDespuesDeObstaculo = true;
                 carrito.girarDerecha(180);
+                estadoMovimientoCarrito = "GIRA DER";
                 carritoEnMovimiento = true;
             }
             else
             {
                 buscandoLineaDespuesDeObstaculo = false;
                 carrito.avanzar(180);
+                estadoMovimientoCarrito = "AVANZA";
                 carritoEnMovimiento = true;
             }
         }
         else if (lineDetected)
         {
             carrito.avanzar(180);
+            estadoMovimientoCarrito = "AVANZA";
             carritoEnMovimiento = true;
         }
         else
         {
             carrito.detener();
+            estadoMovimientoCarrito = "DETENIDO";
             carritoEnMovimiento = false;
         }
     }
 
-    if (rtcAvailable && oledAvailable){
-        unsigned long now = millis();
-        if (now - lastDisplayUpdate >= 1000)
-        {
-            lastDisplayUpdate = now;
-            updateDisplay();
-        }
+    unsigned long now = millis();
+    if (oledAvailable && now - lastDisplayUpdate >= 1000)
+    {
+        lastDisplayUpdate = now;
+        updateDisplay();
     }
 
     unsigned long logInterval = carritoEnMovimiento ? 3000 : 10000;
-    unsigned long now = millis();
     if (sdAvailable && now - lastLogUpdate >= logInterval)
     {
         lastLogUpdate = now;
@@ -298,23 +282,61 @@ void pruebaMotores()
 
     modoActual = MODO_AUTOMATICO;
 
+    estadoMovimientoCarrito = "AVANZA";
+    carritoEnMovimiento = true;
     carrito.avanzar(200);
-    delay(5000);
+    lastDisplayUpdate = millis();
+    updateDisplay();
+    delayWithDisplay(5000);
+
     carrito.detener();
-    delay(3000);
+    estadoMovimientoCarrito = "DETENIDO";
+    carritoEnMovimiento = false;
+    lastDisplayUpdate = millis();
+    updateDisplay();
+    delayWithDisplay(3000);
+
+    estadoMovimientoCarrito = "REVERSA";
+    carritoEnMovimiento = true;
     carrito.reversa(200);
-    delay(5000);
+    lastDisplayUpdate = millis();
+    updateDisplay();
+    delayWithDisplay(5000);
+
     carrito.detener();
-    delay(3000);
+    estadoMovimientoCarrito = "DETENIDO";
+    carritoEnMovimiento = false;
+    lastDisplayUpdate = millis();
+    updateDisplay();
+    delayWithDisplay(3000);
+
+    estadoMovimientoCarrito = "GIRA DER";
+    carritoEnMovimiento = true;
     carrito.girarDerecha(200);
-    delay(5000);
+    lastDisplayUpdate = millis();
+    updateDisplay();
+    delayWithDisplay(5000);
+
     carrito.detener();
-    delay(3000);
+    estadoMovimientoCarrito = "DETENIDO";
+    carritoEnMovimiento = false;
+    lastDisplayUpdate = millis();
+    updateDisplay();
+    delayWithDisplay(3000);
+
+    estadoMovimientoCarrito = "GIRA IZQ";
+    carritoEnMovimiento = true;
     carrito.girarIzquierda(200);
-    delay(5000);
+    lastDisplayUpdate = millis();
+    updateDisplay();
+    delayWithDisplay(5000);
+
     carrito.detener();
+    estadoMovimientoCarrito = "DETENIDO";
+    carritoEnMovimiento = false;
     modoActual = MODO_MANUAL;
-    Serial.println("SX1278: receptor activo, esperando paquetes...");
+    lastDisplayUpdate = millis();
+    updateDisplay();
 }
 
 // ---------------------------------------------------------------------------
@@ -323,9 +345,103 @@ void pruebaMotores()
 
 void updateDisplay()
 {
-    oled.printCentered(0, rtc.getTime24());
-    oled.printCentered(2, rtc.getDateLatin());
-    oled.printCentered(3, rtc.getDayName(true));
+    if (!oledAvailable)
+        return;
+
+    bool environmentFresh =
+        ahtbmpAvailable && (ahtbmp.update() || ahtbmp.isFresh());
+    float distanceCm = NAN;
+    if (hcsr04Available)
+    {
+        distanceCm = hcsr04.readCentimeters();
+        obstacleDetected =
+            !isnan(distanceCm) && distanceCm <= DISTANCIA_MINIMA_CM;
+    }
+    if (tcrt5000Available)
+        lastLineDetected = tcrt5000.isLineDetected(0);
+
+    String dateTime = rtcAvailable
+                          ? rtc.getDateShort() + " " + rtc.getTime24()
+                          : "FECHA/HORA: RTC NO";
+    String movement = "MOV:";
+    movement += estadoMovimientoCarrito;
+    movement += modoActual == MODO_AUTOMATICO ? " M:AUTO" : " M:MAN";
+
+    String vehicleAndClock = "CAR:";
+    vehicleAndClock += carritoAvailable ? "OK" : "ERR";
+    vehicleAndClock += " RTC:";
+    vehicleAndClock += rtcAvailable ? "OK" : "ERR";
+    vehicleAndClock += " SD:";
+    vehicleAndClock += sdAvailable && !sdWriteError ? "OK" : "ERR";
+
+    String otherDevices = "OLED:OK SX:";
+    otherDevices += sx1278Available ? "OK" : "ERR";
+    otherDevices += " TCRT:";
+    otherDevices += tcrt5000Available ? "OK" : "ER";
+
+    String environmentDevices = "AHT:";
+    environmentDevices += ahtbmpAvailable && ahtbmp.hasAHT() ? "OK" : "ERR";
+    environmentDevices += " BMP:";
+    environmentDevices += ahtbmpAvailable && ahtbmp.hasBMP() ? "OK" : "ERR";
+    environmentDevices += " L:";
+    environmentDevices += !tcrt5000Available
+                              ? "ERR"
+                              : (lastLineDetected ? "SI" : "NO");
+
+    String distanceStatus = "HC:";
+    if (!hcsr04Available)
+    {
+        distanceStatus += "ERR OBST:--";
+    }
+    else if (isnan(distanceCm))
+    {
+        distanceStatus += "SIN ECO OBST:--";
+    }
+    else
+    {
+        distanceStatus += String(distanceCm, 0) + "cm OBST:";
+        distanceStatus += obstacleDetected ? "SI" : "NO";
+    }
+
+    String temperatureHumidity = "T:-- H:--";
+    if (environmentFresh)
+    {
+        if ((ahtbmp.hasAHT() || ahtbmp.hasBMP()) &&
+            !isnan(ahtbmp.getTemperature()))
+            temperatureHumidity = "T:" + String(ahtbmp.getTemperature(), 1) + "C";
+        if (ahtbmp.hasAHT() && !isnan(ahtbmp.getHumidity()))
+            temperatureHumidity += " H:" + String(ahtbmp.getHumidity(), 0) + "%";
+    }
+
+    String pressure = "P:--";
+    if (environmentFresh && ahtbmp.hasBMP() &&
+        !isnan(ahtbmp.getPressureHpa()))
+        pressure = "P:" + String(ahtbmp.getPressureHpa(), 1) + "hPa";
+
+    oled.printCentered(0, dateTime);
+    oled.printCentered(1, movement);
+    oled.printCentered(2, vehicleAndClock);
+    oled.printCentered(3, otherDevices);
+    oled.printCentered(4, environmentDevices);
+    oled.printCentered(5, distanceStatus);
+    oled.printCentered(6, temperatureHumidity);
+    oled.printCentered(7, pressure);
+    oled.refresh();
+}
+
+void delayWithDisplay(unsigned long durationMs)
+{
+    unsigned long startedAt = millis();
+    while (millis() - startedAt < durationMs)
+    {
+        unsigned long now = millis();
+        if (oledAvailable && now - lastDisplayUpdate >= 1000)
+        {
+            lastDisplayUpdate = now;
+            updateDisplay();
+        }
+        delay(20);
+    }
 }
 
 void logStatus()
@@ -333,28 +449,37 @@ void logStatus()
     if (!rtcAvailable || !sdAvailable)
         return;
 
-    // bool sensorUpdated = ahtbmpAvailable && ahtbmp.update();
-    String line = timestamp();
-    line += ",carrito=";
-    line += carritoAvailable ? "listo" : "error";
-    line += ",modo=";
-    line += modeName();
-    // line += ",temperatura=";
-    // if (sensorUpdated && ahtbmp.hasAHT())
-    //     line += String(ahtbmp.getTemperature(), 2);
-    // else
-        // line += "na";
-    // line += ",humedad=";
-    // if (sensorUpdated && ahtbmp.hasAHT())
-        // line += String(ahtbmp.getHumidity(), 2);
-    // else
-        // line += "na";
-    // line += ",presion_hpa=";
-    // if (sensorUpdated && ahtbmp.hasBMP())
-        // line += String(ahtbmp.getPressureHpa(), 2);
-    // else
-        // line += "na";
-    sd.appendLine(ACTION_LOG, line);
+    bool sensorUpdated = ahtbmpAvailable && ahtbmp.update();
+    JsonDocument document;
+    document["timestamp"] = timestamp();
+    document["carrito"] = carritoAvailable ? "listo" : "error";
+    document["modo"] = modeName();
+
+    if (sensorUpdated && (ahtbmp.hasAHT() || ahtbmp.hasBMP()) &&
+        !isnan(ahtbmp.getTemperature()))
+        document["temperatura"] = ahtbmp.getTemperature();
+    else
+        document["temperatura"] = nullptr;
+
+    if (sensorUpdated && ahtbmp.hasAHT() && !isnan(ahtbmp.getHumidity()))
+        document["humedad"] = ahtbmp.getHumidity();
+    else
+        document["humedad"] = nullptr;
+
+    if (sensorUpdated && ahtbmp.hasBMP() && !isnan(ahtbmp.getPressureHpa()))
+        document["presion_hpa"] = ahtbmp.getPressureHpa();
+    else
+        document["presion_hpa"] = nullptr;
+
+    String line;
+    if (serializeJson(document, line) == 0 ||
+        !sd.appendLine(DATA_LOG, line))
+    {
+        sdWriteError = true;
+        return;
+    }
+
+    sdWriteError = false;
 }
 
 bool evitarObstaculo()
@@ -374,9 +499,6 @@ bool evitarObstaculo()
     if (newObstacleDetected != obstacleDetected)
     {
         obstacleDetected = newObstacleDetected;
-        Serial.println(obstacleDetected
-                           ? "HC-SR04: obstaculo detectado"
-                           : "HC-SR04: camino libre");
     }
 
     if (obstacleDetected && modoActual == MODO_AUTOMATICO)
@@ -415,7 +537,6 @@ String getInstruction()
                     command == "D" || command == "stop")
                     return command;
 
-                Serial.printf("Instruccion no valida: %s\n", command.c_str());
                 return "";
             }
 
@@ -435,38 +556,22 @@ String getInstruction()
         return "";
 
     if (length < 0)
-    {
-        Serial.printf("SX1278: error al recibir paquete (%d)\n", length);
         return "";
-    }
 
-    Serial.printf("SX1278: paquete recibido, longitud=%d, RSSI=%d dBm, SNR=%.1f dB\n",
-                  length, sx1278.packetRssi(), sx1278.packetSnr());
     payload[length] = '\0';
     JsonDocument document;
     DeserializationError error = deserializeJson(document, payload, length);
     if (error)
-    {
-        Serial.printf("SX1278: JSON invalido: %s\n", error.c_str());
         return "";
-    }
-    Serial.printf("SX1278: JSON deserializado: %s\n", document.as<String>().c_str());
 
     JsonVariant instruction = document["goto"];
     if (instruction.isNull())
-    {
-        Serial.println("SX1278: el JSON no contiene la propiedad goto");
         return "";
-    }
-    Serial.printf("SX1278: instrucción recibida: %s\n", instruction.as<String>().c_str());
 
     String command = instruction.as<String>();
     if (command != "W" && command != "A" && command != "S" &&
         command != "D" && command != "stop")
-    {
-        Serial.printf("SX1278: movimiento no valido: %s\n", command.c_str());
         return "";
-    }
 
     return command;
 }

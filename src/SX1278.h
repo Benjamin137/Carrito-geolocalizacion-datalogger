@@ -33,10 +33,7 @@ public:
         LoRa.setPins(chipSelectPin, resetPin, interruptPin);
 
         initialized = LoRa.begin(frequency);
-        if (!initialized) {
-            Serial.println("SX1278: no se pudo iniciar el radio LoRa.");
-            return false;
-        }
+        if (!initialized) return false;
 
         LoRa.setSpreadingFactor(7);
         LoRa.setSignalBandwidth(125E3);
@@ -45,15 +42,11 @@ public:
         LoRa.setPreambleLength(8);
         LoRa.setSyncWord(0x12);
 
-        Serial.println("SX1278: radio LoRa iniciado.");
         return true;
     }
 
     bool send(const String& payload) {
-        if (!initialized) {
-            Serial.println("SX1278: el radio no esta inicializado.");
-            return false;
-        }
+        if (!initialized) return false;
 
         LoRa.beginPacket();
         LoRa.print(payload);
