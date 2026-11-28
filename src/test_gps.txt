@@ -1,0 +1,59 @@
+#include <TinyGPSPlus.h>
+
+#define GPS_RX 16   // ESP32 RX2  <- TX del GPS
+#define GPS_TX 17   // ESP32 TX2  -> RX del GPS
+#define GPS_BAUD 9600
+
+TinyGPSPlus gps;
+HardwareSerial gpsSerial(2);
+
+unsigned long ultimoReporte = 0;
+
+void setup() {
+  Serial.begin(115200);
+  gpsSerial.begin(GPS_BAUD, SERIAL_8N1, GPS_RX, GPS_TX);
+  Serial.println("Probando GPS GY-GPS6MV2...");
+  Serial.println("Sal al aire libre; el primer fix puede tardar de 1 a 15 min.");
+}
+
+void loop() {
+  // Leer datos del GPS y pasarlos a la librería
+  while (gpsSerial.available() > 0) {
+    char c = gpsSerial.read();
+    // Descomenta para ver las sentencias NMEA crudas:
+    // Serial.write(c);
+    gps.encode(c);
+  }
+
+  // Reporte cada 2 segundos
+  if (millis() - ultimoReporte > 2000) {
+    ultimoReporte = millis();
+
+    // Diagnóstico: ¿llegan datos del módulo?
+    if (gps.charsProcessed() < 10) {
+      Serial.println("ERROR: No llegan datos. Revisa cableado (TX/RX) y alimentación.");
+      return;
+    }
+
+    Serial.println("-----------------------------");
+    Serial.print("Caracteres recibidos: ");
+    Serial.println(gps.charsProcessed());
+    Serial.print("Satelites: ");
+    Serial.println(gps.satellites.isValid() ? gps.satellites.value() : 0);
+
+    if (gps.location.isValid()) {
+      Serial.println("FIX OBTENIDO!");
+      Serial.print("Latitud:  "); Serial.println(gps.location.lat(), 6);
+      Serial.print("Longitud: "); Serial.println(gps.location.lng(), 6);
+      Serial.print("Altitud:  "); Serial.print(gps.altitude.meters()); Serial.println(" m");
+      Serial.print("Velocidad: "); Serial.print(gps.speed.kmph()); Serial.println(" km/h");
+      Serial.print("HDOP: "); Serial.println(gps.hdop.hdop());
+      Serial.print("Mapa: https://maps.google.com/?q=");
+      Serial.print(gps.location.lat(), 6);
+      Serial.print(",");
+      Serial.println(gps.location.lng(), 6);
+    } else {
+      Serial.println("Buscando satelites... (sin fix todavia)");
+    }
+  }
+}

@@ -17,10 +17,11 @@ const uint8_t SD_CS_PIN = 27;
 const int8_t SPI_SCK_PIN = 18;
 const int8_t SPI_MISO_PIN = 19;
 const int8_t SPI_MOSI_PIN = 23;
-const int8_t GPS_RX_PIN = 16;
-const int8_t GPS_TX_PIN = 17;
+const int8_t GPS_RX_PIN = 17;
+const int8_t GPS_TX_PIN = 16;
 const uint8_t TCRT5000_PIN = 35;
 const uint8_t TCRT5000_PINS[] = {TCRT5000_PIN};
+const bool HCSR04_ENABLED = true;
 const uint8_t HCSR04_TRIGGER_PIN = 1;
 const uint8_t HCSR04_ECHO_PIN = 34;
 const float DISTANCIA_MINIMA_CM = 20.0f;
@@ -28,7 +29,6 @@ const long SX1278_FREQUENCY = 434.5E6;
 const uint8_t SX1278_CS_PIN = 5;
 const int8_t SX1278_RESET_PIN = -1;
 const int8_t SX1278_DIO0_PIN = 14;
-
 HardwareSerial gpsSerial(2);
 OLEDI2C oled(0x3C, 128, 64, 2, SDA_PIN, SCL_PIN);
 RTCClock rtc(SDA_PIN, SCL_PIN, RTCClock::LANG_ES);
@@ -76,6 +76,7 @@ bool lastLineDetected = false;
 bool hcsr04Available = false;
 bool obstacleDetected = false;
 bool sx1278Available = false;
+bool sx1278SendError = false;
 bool gpsAvailable = false;
 bool sdWriteError = false;
 bool buscandoLineaDespuesDeObstaculo = false;
@@ -121,7 +122,8 @@ bool evitarObstaculo();
 
 void setup()
 {
-    Serial.begin(115200);
+    if (modoPruebaTerminal)
+        Serial.begin(115200, SERIAL_8N1, 3, -1);
 
     oledAvailable = oled.begin();
     if (oledAvailable)
@@ -141,8 +143,11 @@ void setup()
     rtcAvailable = rtc.begin();
     ahtbmpAvailable = ahtbmp.begin();
     tcrt5000Available = tcrt5000.begin();
-    hcsr04.begin();
-    hcsr04Available = true;
+    if (HCSR04_ENABLED)
+    {
+        hcsr04.begin();
+        hcsr04Available = true;
+    }
 
     while (!sx1278Available)
     {
@@ -399,7 +404,7 @@ void updateDisplay()
     String otherDevices = "O:";
     otherDevices += oledAvailable ? "OK" : "ER";
     otherDevices += " SX:";
-    otherDevices += sx1278Available ? "OK" : "ER";
+    otherDevices += sx1278Available && !sx1278SendError ? "OK" : "ER";
     otherDevices += " GPS:";
     if (!gpsAvailable)
         otherDevices += "--";
@@ -419,7 +424,11 @@ void updateDisplay()
                               : (lastLineDetected ? "SI" : "NO");
 
     String distanceStatus = "HC:";
-    if (!hcsr04Available)
+    if (!HCSR04_ENABLED)
+    {
+        distanceStatus += "OFF OBST:--";
+    }
+    else if (!hcsr04Available)
     {
         distanceStatus += "ERR OBST:--";
     }
@@ -526,10 +535,8 @@ void logStatus()
     if (sx1278Available)
     {
         String telemetryPayload;
-        if (serializeJson(telemetry, telemetryPayload) == 0)
-            Serial.println("Error: no se pudo serializar la telemetria LoRa");
-        else if (!sx1278.send(telemetryPayload))
-            Serial.println("Error: fallo el envio de telemetria por LoRa");
+        sx1278SendError = serializeJson(telemetry, telemetryPayload) == 0 ||
+                          !sx1278.send(telemetryPayload);
     }
 
     if (!rtcAvailable || !sdAvailable)

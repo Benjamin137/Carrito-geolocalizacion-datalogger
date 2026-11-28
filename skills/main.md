@@ -40,7 +40,8 @@ comunicacion debe poder registrarse con fecha y hora en la microSD.
 | Pantalla OLED | `OLEDI2C` en `src/Oled.h` | Disponible. Se usa para mostrar mensajes y logs en lugar de `Serial`. Usa I2C; por defecto SDA = 21 y SCL = 22. |
 | Reloj RTC | `RTCClock` en `src/RTCClock.h` | Disponible. Actualmente hereda de `RTC_DS1307` y proporciona hora, fecha y formatos de texto. Usa I2C; por defecto SDA = 21 y SCL = 22. |
 | MicroSD | `SDModule` en `src/SDModule.h` | Disponible. En `src/main.ino` usa SPI: CS = 27, SCK = 18, MISO = 19 y MOSI = 23; el CS es distinto al GPIO 5 del SX1278. Permite escribir, agregar líneas, leer archivos y consultar espacio. |
-| GPS | `GPS` en `src/GPS.h` | GY-GPS6MV2 por UART2 a 9600 baudios. RX del ESP32 = GPIO16 (conectar a TX del GPS) y TX del ESP32 = GPIO17 (conectar a RX del GPS). `setup()` espera un fix con ubicación válida y al menos un satélite. |
+| Sensor ultrasónico | `HCSR04Sensor` en `src/HCSR04Sensor.h` | Activo en `src/main.ino`; TRIG = GPIO1 y ECHO = GPIO34. |
+| GPS | `GPS` en `src/GPS.h` | GY-GPS6MV2 por UART2 a 9600 baudios. RX del ESP32 = GPIO17 (conectar a TX del GPS) y TX del ESP32 = GPIO16 (conectar a RX del GPS). El estado se muestra en la OLED. |
 | Temperatura y humedad | `DHT22Sensor` en `src/DHT22Sensor.h` | Disponible solo para DHT22. Las lecturas son no bloqueantes y deben actualizarse con `update()` cada vuelta del `loop()`. No reemplaza un AHT ni un BMP. |
 | Motores | `DRV8833` en `src/DRV8833.h` | Disponible para controlar los canales del driver DRV8833. |
 | Movimiento del carrito | `Carrito` en `src/carrito.h` | Disponible. Recibe dos `DRV8833` por referencia: lado izquierdo y lado derecho. Controla avanzar, reversa, giros y detención. |
