@@ -7,7 +7,9 @@
 #include "TCRT5000Sensor.h"
 #include "HCSR04Sensor.h"
 #include "SX1278.h"
+#include "GPS.h"
 #include <ArduinoJson.h>
+#include <math.h>
 
 const int SDA_PIN = 21;
 const int SCL_PIN = 22;
@@ -15,20 +17,24 @@ const uint8_t SD_CS_PIN = 27;
 const int8_t SPI_SCK_PIN = 18;
 const int8_t SPI_MISO_PIN = 19;
 const int8_t SPI_MOSI_PIN = 23;
+const int8_t GPS_RX_PIN = 16;
+const int8_t GPS_TX_PIN = 17;
 const uint8_t TCRT5000_PIN = 35;
 const uint8_t TCRT5000_PINS[] = {TCRT5000_PIN};
 const uint8_t HCSR04_TRIGGER_PIN = 1;
 const uint8_t HCSR04_ECHO_PIN = 34;
 const float DISTANCIA_MINIMA_CM = 20.0f;
-const long SX1278_FREQUENCY = 433000000L;
+const long SX1278_FREQUENCY = 434.5E6;
 const uint8_t SX1278_CS_PIN = 5;
 const int8_t SX1278_RESET_PIN = -1;
 const int8_t SX1278_DIO0_PIN = 14;
 
+HardwareSerial gpsSerial(2);
 OLEDI2C oled(0x3C, 128, 64, 2, SDA_PIN, SCL_PIN);
 RTCClock rtc(SDA_PIN, SCL_PIN, RTCClock::LANG_ES);
 SDModule sd(SD_CS_PIN, SPI_SCK_PIN, SPI_MISO_PIN, SPI_MOSI_PIN);
 AHTBMP280Sensor ahtbmp(0x38, 0x76, SDA_PIN, SCL_PIN);
+GPS gps(gpsSerial, GPS_RX_PIN, GPS_TX_PIN);
 TCRT5000Sensor tcrt5000(TCRT5000_PINS, 1, false);
 HCSR04Sensor hcsr04(HCSR04_TRIGGER_PIN, HCSR04_ECHO_PIN);
 SX1278 sx1278;
@@ -70,10 +76,12 @@ bool lastLineDetected = false;
 bool hcsr04Available = false;
 bool obstacleDetected = false;
 bool sx1278Available = false;
+bool gpsAvailable = false;
 bool sdWriteError = false;
 bool buscandoLineaDespuesDeObstaculo = false;
 bool avanceManualActivo = false;
 bool carritoEnMovimiento = false;
+int velocidadManual = 180;
 const char *estadoMovimientoCarrito = "DETENIDO";
 // Activar para probar las instrucciones escribiendolas en el monitor serial.
 bool modoPruebaTerminal = false;
@@ -124,6 +132,9 @@ void setup()
         oled.refresh();
     }
 
+    gps.begin();
+    gpsAvailable = true;
+
     carritoAvailable = carrito.begin();
     sdAvailable = sd.begin();
     delay(2000);
@@ -165,6 +176,8 @@ void setup()
 
 void loop()
 {
+    gps.update();
+    evitarObstaculo();
 
     String instruction;
     if (modoActual != MODO_AUTOMATICO || modoPruebaTerminal)
@@ -174,11 +187,18 @@ void loop()
 
     if (instruction.length() > 0)
     {
-        if (instruction == "W")
+        if (velocidadManual == 0 && instruction != "stop")
+        {
+            carrito.detener();
+            estadoMovimientoCarrito = "DETENIDO";
+            avanceManualActivo = false;
+            carritoEnMovimiento = false;
+        }
+        else if (instruction == "W")
         {
             if (!obstacleDetected)
             {
-                carrito.avanzar(180);
+                carrito.avanzar(velocidadManual);
                 estadoMovimientoCarrito = "AVANZA";
                 avanceManualActivo = true;
                 carritoEnMovimiento = true;
@@ -193,21 +213,22 @@ void loop()
         }
         else if (instruction == "A")
         {
-            carrito.girarIzquierda(180);
+            carrito.girarIzquierda(velocidadManual);
             estadoMovimientoCarrito = "GIRA IZQ";
             avanceManualActivo = false;
             carritoEnMovimiento = true;
         }
         else if (instruction == "S")
         {
-            carrito.reversa(180);
+
+            carrito.reversa(velocidadManual);
             estadoMovimientoCarrito = "REVERSA";
             avanceManualActivo = false;
             carritoEnMovimiento = true;
         }
         else if (instruction == "D")
         {
-            carrito.girarDerecha(180);
+            carrito.girarDerecha(velocidadManual);
             estadoMovimientoCarrito = "GIRA DER";
             avanceManualActivo = false;
             carritoEnMovimiento = true;
@@ -264,7 +285,8 @@ void loop()
     }
 
     unsigned long logInterval = carritoEnMovimiento ? 3000 : 10000;
-    if (sdAvailable && now - lastLogUpdate >= logInterval)
+    if ((sdAvailable || sx1278Available) &&
+        now - lastLogUpdate >= logInterval)
     {
         lastLogUpdate = now;
         logStatus();
@@ -284,7 +306,7 @@ void pruebaMotores()
 
     estadoMovimientoCarrito = "AVANZA";
     carritoEnMovimiento = true;
-    carrito.avanzar(200);
+    carrito.avanzar(255);
     lastDisplayUpdate = millis();
     updateDisplay();
     delayWithDisplay(5000);
@@ -298,7 +320,7 @@ void pruebaMotores()
 
     estadoMovimientoCarrito = "REVERSA";
     carritoEnMovimiento = true;
-    carrito.reversa(200);
+    carrito.reversa(255);
     lastDisplayUpdate = millis();
     updateDisplay();
     delayWithDisplay(5000);
@@ -312,7 +334,7 @@ void pruebaMotores()
 
     estadoMovimientoCarrito = "GIRA DER";
     carritoEnMovimiento = true;
-    carrito.girarDerecha(200);
+    carrito.girarDerecha(255);
     lastDisplayUpdate = millis();
     updateDisplay();
     delayWithDisplay(5000);
@@ -326,7 +348,7 @@ void pruebaMotores()
 
     estadoMovimientoCarrito = "GIRA IZQ";
     carritoEnMovimiento = true;
-    carrito.girarIzquierda(200);
+    carrito.girarIzquierda(255);
     lastDisplayUpdate = millis();
     updateDisplay();
     delayWithDisplay(5000);
@@ -374,10 +396,18 @@ void updateDisplay()
     vehicleAndClock += " SD:";
     vehicleAndClock += sdAvailable && !sdWriteError ? "OK" : "ERR";
 
-    String otherDevices = "OLED:OK SX:";
-    otherDevices += sx1278Available ? "OK" : "ERR";
-    otherDevices += " TCRT:";
-    otherDevices += tcrt5000Available ? "OK" : "ER";
+    String otherDevices = "O:";
+    otherDevices += oledAvailable ? "OK" : "ER";
+    otherDevices += " SX:";
+    otherDevices += sx1278Available ? "OK" : "ER";
+    otherDevices += " GPS:";
+    if (!gpsAvailable)
+        otherDevices += "--";
+    else
+    {
+        otherDevices += String(gps.satellites());
+        otherDevices += gps.hasFix() ? "FIX" : "WAIT";
+    }
 
     String environmentDevices = "AHT:";
     environmentDevices += ahtbmpAvailable && ahtbmp.hasAHT() ? "OK" : "ERR";
@@ -434,6 +464,7 @@ void delayWithDisplay(unsigned long durationMs)
     unsigned long startedAt = millis();
     while (millis() - startedAt < durationMs)
     {
+        gps.update();
         unsigned long now = millis();
         if (oledAvailable && now - lastDisplayUpdate >= 1000)
         {
@@ -446,14 +477,81 @@ void delayWithDisplay(unsigned long durationMs)
 
 void logStatus()
 {
+    bool sensorUpdated = ahtbmpAvailable && ahtbmp.update();
+    bool gpsFix = gpsAvailable && gps.hasFix();
+    if (tcrt5000Available)
+        lastLineDetected = tcrt5000.isLineDetected(0);
+
+    JsonDocument telemetry;
+    if (sensorUpdated && (ahtbmp.hasAHT() || ahtbmp.hasBMP()) &&
+        !isnan(ahtbmp.getTemperature()))
+        telemetry["temp"] =
+            static_cast<int>(lroundf(ahtbmp.getTemperature()));
+    else
+        telemetry["temp"] = nullptr;
+
+    if (sensorUpdated && ahtbmp.hasAHT() && !isnan(ahtbmp.getHumidity()))
+        telemetry["hum"] = static_cast<int>(lroundf(ahtbmp.getHumidity()));
+    else
+        telemetry["hum"] = nullptr;
+
+    if (sensorUpdated && ahtbmp.hasBMP() &&
+        !isnan(ahtbmp.getPressureHpa()))
+        telemetry["pres"] =
+            static_cast<int>(lroundf(ahtbmp.getPressureHpa()));
+    else
+        telemetry["pres"] = nullptr;
+
+    if (rtcAvailable)
+        telemetry["datetime"] = timestamp();
+    else
+        telemetry["datetime"] = nullptr;
+
+    telemetry["modo"] = modeName();
+    telemetry["linea"] = lastLineDetected;
+
+    if (gpsFix)
+    {
+        telemetry["x"] = static_cast<int32_t>(
+            lround(gps.latitude() * 1000000.0));
+        telemetry["y"] = static_cast<int32_t>(
+            lround(gps.longitude() * 1000000.0));
+    }
+    else
+    {
+        telemetry["x"] = nullptr;
+        telemetry["y"] = nullptr;
+    }
+
+    if (sx1278Available)
+    {
+        String telemetryPayload;
+        if (serializeJson(telemetry, telemetryPayload) == 0)
+            Serial.println("Error: no se pudo serializar la telemetria LoRa");
+        else if (!sx1278.send(telemetryPayload))
+            Serial.println("Error: fallo el envio de telemetria por LoRa");
+    }
+
     if (!rtcAvailable || !sdAvailable)
         return;
 
-    bool sensorUpdated = ahtbmpAvailable && ahtbmp.update();
     JsonDocument document;
     document["timestamp"] = timestamp();
     document["carrito"] = carritoAvailable ? "listo" : "error";
     document["modo"] = modeName();
+    document["gps_fix"] = gpsFix;
+    document["gps_satellites"] = gpsAvailable ? gps.satellites() : 0;
+
+    if (gpsFix)
+    {
+        document["latitud"] = gps.latitude();
+        document["longitud"] = gps.longitude();
+    }
+    else
+    {
+        document["latitud"] = nullptr;
+        document["longitud"] = nullptr;
+    }
 
     if (sensorUpdated && (ahtbmp.hasAHT() || ahtbmp.hasBMP()) &&
         !isnan(ahtbmp.getTemperature()))
@@ -509,6 +607,7 @@ bool evitarObstaculo()
     else if (obstacleDetected && avanceManualActivo)
     {
         carrito.detener();
+        estadoMovimientoCarrito = "BLOQUEADO";
         avanceManualActivo = false;
         carritoEnMovimiento = false;
     }
@@ -563,6 +662,19 @@ String getInstruction()
     DeserializationError error = deserializeJson(document, payload, length);
     if (error)
         return "";
+
+    JsonVariant velocidad = document["velocidad"];
+    if (!velocidad.isNull())
+    {
+        if (!velocidad.is<int>())
+            return "";
+
+        int nuevaVelocidad = velocidad.as<int>();
+        if (nuevaVelocidad < 0 || nuevaVelocidad > 255)
+            return "";
+
+        velocidadManual = nuevaVelocidad;
+    }
 
     JsonVariant instruction = document["goto"];
     if (instruction.isNull())
